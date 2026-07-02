@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Socket.IO Chat Test Client</title>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<style>
+  body {
+    font-family: system-ui, sans-serif;
+    max-width: 700px;
+    margin: 2rem auto;
+    padding: 0 1rem;
+    color: #222;
+  }
+  h1 { font-size: 1.3rem; }
+  #status {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 0.85rem;
+    font-weight: 600;
+  }
+  #status.disconnected { background: #fde2e2; color: #b42318; }
+  #status.connected { background: #e2f8e9; color: #1a7f37; }
+  .row { display: flex; gap: 0.5rem; margin: 0.75rem 0; }
+  #serverUrl { flex: 1; padding: 6px 8px; }
+  #messageText { flex: 1; padding: 8px; }
+  button { padding: 8px 14px; cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: 0.5; }
+  #log {
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    height: 380px;
+    overflow-y: auto;
+    padding: 0.5rem 0.75rem;
+    background: #fafafa;
+  }
+  .entry { padding: 4px 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
+  .entry:last-child { border-bottom: none; }
+  .entry .meta { color: #888; font-size: 0.75rem; margin-right: 6px; }
+  .entry.self { color: #0b5fff; }
+  .entry.system { color: #888; font-style: italic; }
+  .entry.error { color: #b42318; }
+</style>
+</head>
+<body>
+
+<h1>Socket.IO Chat Test Client</h1>
+<p>Connection status: <span id="status" class="disconnected">disconnected</span></p>
+
+<div class="row">
+  <input id="serverUrl" type="text" value="http://localhost:3000" />
+  <button id="connectBtn">Connect</button>
+  <button id="disconnectBtn" disabled>Disconnect</button>
+</div>
+
+<div id="log"></div>
+
+<div class="row">
+  <input id="messageText" type="text" placeholder="Type a message..." disabled />
+  <button id="sendBtn" disabled>Send</button>
+</div>
+
+<script>
+  const statusEl = document.getElementById('status');
+  const logEl = document.getElementById('log');
+  const serverUrlEl = document.getElementById('serverUrl');
+  const connectBtn = document.getElementById('connectBtn');
+  const disconnectBtn = document.getElementById('disconnectBtn');
+  const messageTextEl = document.getElementById('messageText');
+  const sendBtn = document.getElementById('sendBtn');
+
+  let socket = null;
+
+  function log(text, cls) {
+    const div = document.createElement('div');
+    div.className = 'entry' + (cls ? ' ' + cls : '');
+    const time = new Date().toLocaleTimeString();
+    div.innerHTML = `<span class="meta">${time}</span>${text}`;
+    logEl.appendChild(div);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  function setConnected(isConnected) {
+    statusEl.textContent = isConnected ? 'connected' : 'disconnected';
+    statusEl.className = isConnected ? 'connected' : 'disconnected';
+    connectBtn.disabled = isConnected;
+    disconnectBtn.disabled = !isConnected;
+    serverUrlEl.disabled = isConnected;
+    messageTextEl.disabled = !isConnected;
+    sendBtn.disabled = !isConnected;
+  }
+
+  function renderMessage(msg, selfId) {
+    const isSelf = msg.senderId === selfId;
+    const who = isSelf ? 'you' : msg.senderId.slice(0, 6);
+    log(`<strong>${who}:</strong> ${escapeHtml(msg.text)}`, isSelf ? 'self' : '');
+  }
+
+  function escapeHtml(str) {
+    const div = document.createElement('div');
+    div.textContent = str;
+    return div.innerHTML;
+  }
+
+  function connect() {
+    const url = serverUrlEl.value.trim();
+    if (!url) return;
+
+    socket = io(url);
+
+    socket.on('connect', () => {
+      setConnected(true);
+      log(`Connected as <strong>${socket.id}</strong>`, 'system');
+    });
+
+    socket.on('disconnect', (reason) => {
+      setConnected(false);
+      log(`Disconnected (${reason})`, 'system');
+    });
+
+    socket.on('connect_error', (err) => {
+      log(`Connection error: ${escapeHtml(err.message)}`, 'error');
+    });
+
+    socket.on('history', (messages) => {
+      log(`--- History (${messages.length} message${messages.length === 1 ? '' : 's'}) ---`, 'system');
+      messages.forEach((m) => renderMessage(m, socket.id));
+      log('--- End of history ---', 'system');
+    });
+
+    socket.on('message', (msg) => {
+      renderMessage(msg, socket.id);
+    });
+  }
+
+  function disconnect() {
+    if (socket) {
+      socket.disconnect();
+      socket = null;
+    }
+  }
+
+  function sendMessage() {
+    const text = messageTextEl.value.trim();
+    if (!text || !socket) return;
+
+    socket.emit('message', { text }, (ack) => {
+      if (ack.status === 'error') {
+        log(`Send failed: ${escapeHtml(ack.reason)}`, 'error');
+      }
+    });
+
+    messageTextEl.value = '';
+  }
+
+  connectBtn.addEventListener('click', connect);
+  disconnectBtn.addEventListener('click', disconnect);
+  sendBtn.addEventListener('click', sendMessage);
+  messageTextEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendMessage();
+  });
+</script>
+
+</body>
+</html>
